@@ -64,8 +64,12 @@ export default function AdminDashboard({ onSignOut }) {
   const [filterStatus, setFilterStatus] = useState("all");
 
   const [form, setForm] = useState({
-    title: "", description: "", is_published: false,
-    start_date: "", end_date: "", faculty_name: "",
+    title: "", 
+    description: "", 
+    is_published: false,
+    start_date: "", 
+    end_date: "", 
+    faculty_name: "",
     max_enrollments: "",
   });
 
@@ -98,54 +102,111 @@ export default function AdminDashboard({ onSignOut }) {
       if (error) throw error;
       const mine = (data ?? []).filter(c => c.created_by === user.id);
       setCourses(mine);
-      const ids = [...new Set(mine.map(c => c.created_by).filter(Boolean))];
-      if (ids.length) {
-        try {
-          const { data: creators, error: creatorsErr } = await supabase.from("profiles")
-            .select("id,full_name").in("id", ids);
-          if (!creatorsErr && creators) {
-            const map = {};
-            creators.forEach(p => { map[p.id] = p.full_name || p.id; });
-            setUserMap(map);
-          } else { setUserMap({}); }
-        } catch { setUserMap({}); }
-      } else { setUserMap({}); }
     } catch (e) {
       setErrorMsg(e.message || "Failed to load courses.");
-    } finally { setLoading(false); }
+    } finally { 
+      setLoading(false); 
+    }
   }, [user?.id]);
 
-  useEffect(() => { fetchCourses(); }, [fetchCourses]);
+  useEffect(() => { 
+    fetchCourses(); 
+  }, [fetchCourses]);
 
   const computeStats = useCallback(async (courseId) => {
     try {
       const { data, error } = await supabase.from("enrollments").select("id,status").eq("course_id", courseId);
       if (error) throw error;
       return { total: data?.length || 0, active: data?.filter(e => e.status === "active").length || 0 };
-    } catch { return { total: 0, active: 0 }; }
+    } catch { 
+      return { total: 0, active: 0 }; 
+    }
   }, []);
 
+  // FIXED: Enhanced fetchEnrollments function
   const fetchEnrollments = useCallback(async () => {
-    if (!selectedCourseId) { setEnrollments([]); return; }
+    if (!selectedCourseId) { 
+      setEnrollments([]); 
+      return; 
+    }
+    
     setEnrollmentLoading(true);
     setErrorMsg("");
     setInfoMsg("");
+    
     try {
-      const { data, error } = await supabase.from("enrollments")
-        .select("id,student_id,status,created_at")
+      // Try to use the RPC function first
+      const { data: rpcData, error: rpcError } = await supabase
+        .rpc('get_enrollments_with_users', { 
+          course_uuid: selectedCourseId 
+        });
+        
+      if (!rpcError && rpcData) {
+        setEnrollments(rpcData);
+        return;
+      }
+      
+      // Fallback: Get basic enrollment data
+      const { data: enrollmentData, error } = await supabase
+        .from("enrollments")
+        .select("id, status, created_at, student_id")
         .eq("course_id", selectedCourseId)
         .order("created_at", { ascending: false });
+        
       if (error) throw error;
-      setEnrollments(data ?? []);
+      
+      // Try to enrich with user data
+      if (enrollmentData && enrollmentData.length > 0) {
+        const studentIds = enrollmentData.map(e => e.student_id).filter(Boolean);
+        
+        if (studentIds.length > 0) {
+          try {
+            // Try to get profiles data
+            const { data: profiles } = await supabase
+              .from("profiles")
+              .select("id, full_name, email")
+              .in("id", studentIds);
+              
+            const enrichedEnrollments = enrollmentData.map(enrollment => {
+              const profile = profiles?.find(p => p.id === enrollment.student_id);
+              return {
+                ...enrollment,
+                student_name: profile?.full_name || null,
+                student_email: profile?.email || null
+              };
+            });
+            
+            setEnrollments(enrichedEnrollments);
+          } catch (profileError) {
+            // If profiles fail, just show basic data with shortened IDs
+            const basicEnrollments = enrollmentData.map(enrollment => ({
+              ...enrollment,
+              student_name: `Student ${enrollment.student_id.substring(0, 8)}...`,
+              student_email: null
+            }));
+            setEnrollments(basicEnrollments);
+          }
+        } else {
+          setEnrollments(enrollmentData);
+        }
+      } else {
+        setEnrollments([]);
+      }
     } catch (e) {
+      console.error("Enrollment fetch error:", e);
       setErrorMsg(e.message || "Failed to load enrollments");
-    } finally { setEnrollmentLoading(false); }
+    } finally { 
+      setEnrollmentLoading(false); 
+    }
   }, [selectedCourseId]);
 
-  useEffect(() => { fetchEnrollments(); }, [fetchEnrollments]);
+  useEffect(() => { 
+    fetchEnrollments(); 
+  }, [fetchEnrollments]);
 
   const toggleEnrollment = async (enrollment) => {
-    setErrorMsg(""); setInfoMsg("");
+    setErrorMsg(""); 
+    setInfoMsg("");
     try {
       const newStatus = enrollment.status === "active" ? "cancelled" : "active";
       const { error } = await supabase.from("enrollments").update({ status: newStatus }).eq("id", enrollment.id);
@@ -158,7 +219,8 @@ export default function AdminDashboard({ onSignOut }) {
   };
 
   const removeEnrollment = async (id) => {
-    setErrorMsg(""); setInfoMsg("");
+    setErrorMsg(""); 
+    setInfoMsg("");
     try {
       const { error } = await supabase.from("enrollments").delete().eq("id", id);
       if (error) throw error;
@@ -180,11 +242,15 @@ export default function AdminDashboard({ onSignOut }) {
       return;
     }
     setSaving(true);
-    setErrorMsg(""); setInfoMsg("");
+    setErrorMsg(""); 
+    setInfoMsg("");
     try {
       const payload = {
-        title: form.title, description: form.description || null, is_published: form.is_published,
-        start_date: form.start_date || null, end_date: form.end_date || null,
+        title: form.title, 
+        description: form.description || null, 
+        is_published: form.is_published,
+        start_date: form.start_date || null, 
+        end_date: form.end_date || null,
         faculty_name: form.faculty_name || null,
         max_enrollments: form.max_enrollments ? Number(form.max_enrollments) : null,
       };
@@ -197,31 +263,54 @@ export default function AdminDashboard({ onSignOut }) {
         if (error) throw error;
         setInfoMsg("Course created.");
       }
-      setForm({ title: "", description: "", is_published: false, start_date: "", end_date: "", faculty_name: "", max_enrollments: "" });
+      setForm({ 
+        title: "", 
+        description: "", 
+        is_published: false, 
+        start_date: "", 
+        end_date: "", 
+        faculty_name: "", 
+        max_enrollments: "" 
+      });
       setEditingId(null);
       fetchCourses();
     } catch (e) {
       setErrorMsg(e.message || "Failed to save course");
-    } finally { setSaving(false); }
+    } finally { 
+      setSaving(false); 
+    }
   }, [form, editingId, user?.id, fetchCourses]);
 
   const startEdit = (course) => {
     setEditingId(course.id);
     setForm({
-      title: course.title, description: course.description || "", is_published: course.is_published || false,
-      start_date: course.start_date ?? "", end_date: course.end_date ?? "",
-      faculty_name: course.faculty_name ?? "", max_enrollments: course.max_enrollments?.toString() ?? "",
+      title: course.title, 
+      description: course.description || "", 
+      is_published: course.is_published || false,
+      start_date: course.start_date ?? "", 
+      end_date: course.end_date ?? "",
+      faculty_name: course.faculty_name ?? "", 
+      max_enrollments: course.max_enrollments?.toString() ?? "",
     });
   };
 
   const cancelEdit = () => {
     setEditingId(null);
-    setForm({ title: "", description: "", is_published: false, start_date: "", end_date: "", faculty_name: "", max_enrollments: ""});
+    setForm({ 
+      title: "", 
+      description: "", 
+      is_published: false, 
+      start_date: "", 
+      end_date: "", 
+      faculty_name: "", 
+      max_enrollments: ""
+    });
     setErrorMsg("");
   };
 
   const removeCourse = async (id) => {
-    setErrorMsg(""); setInfoMsg("");
+    setErrorMsg(""); 
+    setInfoMsg("");
     try {
       const { error } = await supabase.from("courses").delete().eq("id", id);
       if (error) throw error;
@@ -243,7 +332,9 @@ export default function AdminDashboard({ onSignOut }) {
 
   const filteredCourses = courses.filter(course => {
     const q = searchQuery.trim().toLowerCase();
-    const matches = course.title.toLowerCase().includes(q) || (course.description || "").toLowerCase().includes(q) || (course.faculty_name || "").toLowerCase().includes(q);
+    const matches = course.title.toLowerCase().includes(q) || 
+                   (course.description || "").toLowerCase().includes(q) || 
+                   (course.faculty_name || "").toLowerCase().includes(q);
     if (filterStatus === "all") return matches;
     if (filterStatus === "published") return matches && course.is_published === true;
     if (filterStatus === "draft") return matches && !course.is_published;
@@ -279,7 +370,6 @@ export default function AdminDashboard({ onSignOut }) {
                   transition={{ duration: 0.3 }}
                 >
                   <div className="w-16 h-16 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-2xl flex items-center justify-center shadow-lg">
-                    {/* Settings icon now static - no animation */}
                     <Settings className="text-white w-8 h-8" />
                   </div>
                   <span className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 rounded-full border-2 border-white animate-pulse" />
@@ -607,7 +697,7 @@ export default function AdminDashboard({ onSignOut }) {
         </motion.div>
       </motion.div>
 
-      {/* Enrollment Sidebar */}
+      {/* FIXED: Enrollment Sidebar with proper student data display */}
       <AnimatePresence>
         {selectedCourseId && (
           <>
@@ -666,7 +756,11 @@ export default function AdminDashboard({ onSignOut }) {
                               <User className="w-5 h-5 text-indigo-600" />
                             </div>
                             <div>
-                              <p className="font-medium text-gray-900">{enrollment.student_id}</p>
+                              <p className="font-medium text-gray-900">
+                                {enrollment.student_name || 
+                                 enrollment.student_email || 
+                                 `Student ${enrollment.student_id.substring(0, 8)}...`}
+                              </p>
                               <p className="text-xs text-gray-500">
                                 Enrolled: {new Date(enrollment.created_at).toLocaleDateString()}
                               </p>

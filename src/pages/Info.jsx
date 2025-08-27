@@ -835,7 +835,7 @@ function CTASection() {
           </motion.button>
           
           <motion.a
-            href="https://github.com/Rishu-Chaubey"
+            href="https://github.com/Rishu-Chaubey/EnrollEase"
             target="_blank"
             rel="noopener noreferrer"
             variants={buttonVariants}
@@ -844,7 +844,7 @@ function CTASection() {
             className="border-3 border-white text-white px-12 py-6 rounded-2xl font-bold text-2xl hover:bg-white/10 flex items-center justify-center gap-3 backdrop-blur-sm"
           >
             <Github className="w-7 h-7" />
-            View Projects
+            Source Code
             <ExternalLink className="w-5 h-5" />
           </motion.a>
         </motion.div>
